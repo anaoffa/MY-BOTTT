@@ -28,6 +28,7 @@ const DEFAULT_CONFIG = {
     call_staff: { style: 'Primary', roleId: null, label: 'طلب إدارة', emoji: '🔔' },
     call_user: { style: 'Primary', roleId: null, label: 'طلب عضو', emoji: '📩' },
     summon_user: { style: 'Secondary', roleId: null, label: 'استدعاء عضو', emoji: '📣' },
+    transfer: { style: 'Secondary', roleId: null, label: 'نقل التذكرة', emoji: '🔀' },
     close: { style: 'Danger', roleId: null, label: 'إغلاق', emoji: '🔒' }
   },
   topClaimsMessageId: null
@@ -494,6 +495,7 @@ function getSlashCommands() {
           { name: 'Call Staff (طلب إدارة)', value: 'call_staff' },
           { name: 'Call User (طلب عضو)', value: 'call_user' },
           { name: 'Summon User (استدعاء عضو)', value: 'summon_user' },
+          { name: 'Transfer (نقل التذكرة)', value: 'transfer' },
           { name: 'Close (إغلاق)', value: 'close' }
         )
     )

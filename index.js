@@ -7,6 +7,7 @@ const {
   ButtonStyle,
   ModalBuilder,
   StringSelectMenuBuilder,
+  UserSelectMenuBuilder,
   TextInputBuilder,
   TextInputStyle,
   ChannelType,
@@ -153,6 +154,7 @@ function loadData() {
     call_staff: { style: 'Secondary', roleId: null },
     call_user: { style: 'Secondary', roleId: null },
     summon_user: { style: 'Secondary', roleId: null },
+    transfer: { style: 'Secondary', roleId: null },
     close: { style: 'Danger', roleId: null }
   };
 
@@ -362,6 +364,43 @@ function isAnyStaff(member, ticket = null) {
       return staffKeywords.some((kw) => roleName.includes(kw));
     })
   );
+}
+
+const MANAGEMENT_ROLE_KEYWORDS = [
+  'admin', 'administrator', 'management', 'manager', 'owner', 'founder',
+  'ادارة', 'إدارة', 'الادارة', 'الإدارة', 'اداري', 'إداري', 'مدير', 'اونر', 'أونر'
+];
+
+// "إدارة" للنقل: رولات HIGH من الإعدادات + أي رول اسمه سنيور + أي رول اسمه من كلمات الإدارة + صلاحية Administrator
+function isManagementStaff(member) {
+  if (!member) return false;
+  if (member.permissions?.has(PermissionFlagsBits.Administrator)) return true;
+  if (isHighStaff(member) || isSeniorStaff(member)) return true;
+  return Boolean(
+    member.roles?.cache?.some((r) => {
+      if (r.id === member.guild?.id) return false;
+      const roleName = (r.name || '').toLowerCase();
+      return MANAGEMENT_ROLE_KEYWORDS.some((kw) => roleName.includes(kw));
+    })
+  );
+}
+
+function getStaffRoleIdsForCategory(guild, catKey) {
+  if (catKey === 'management') {
+    return [...new Set([...CONFIG.highRoles, ...getDetectedSeniorRoleIds(guild)])];
+  }
+  return [...new Set([...CONFIG.juniorRoles, ...CONFIG.seniorRoles, ...CONFIG.highRoles])];
+}
+
+async function refreshTicketMessageButtons(channel, data, ticket) {
+  try {
+    const first = (await channel.messages.fetch({ after: '0', limit: 1 })).first();
+    if (first && first.author?.id === channel.client.user.id && first.editable && first.components?.length) {
+      await first.edit({ components: buildTicketActionRows(data.buttons, ticket.claimedBy) });
+    }
+  } catch (e) {
+    console.error('Ticket buttons refresh error:', e);
+  }
 }
 
 function getCategoryMentions(categoryKey) {
@@ -637,6 +676,7 @@ function buildTicketActionRows(buttonSettings, claimedBy = null) {
   const callStaffCfg = buttonSettings.call_staff || { style: 'Secondary' };
   const callUserCfg = buttonSettings.call_user || { style: 'Secondary' };
   const summonUserCfg = buttonSettings.summon_user || { style: 'Secondary' };
+  const transferCfg = buttonSettings.transfer || { style: 'Secondary' };
   const closeCfg = buttonSettings.close || { style: 'Danger' };
 
   const row1 = new ActionRowBuilder().addComponents(
@@ -665,6 +705,10 @@ function buildTicketActionRows(buttonSettings, claimedBy = null) {
       .setCustomId('tkt_summon_user')
       .setLabel('استدعاء عضو')
       .setStyle(mapStyle(summonUserCfg.style)),
+    new ButtonBuilder()
+      .setCustomId('tkt_transfer')
+      .setLabel('نقل التذكرة')
+      .setStyle(mapStyle(transferCfg.style)),
     new ButtonBuilder()
       .setCustomId('tkt_close')
       .setLabel('إغلاق')
@@ -1168,6 +1212,40 @@ ${formattedList}`,
           return interaction.showModal(summonModal);
         }
 
+        if (id === 'tkt_transfer') {
+          if (!isManagementStaff(member)) {
+            return interaction.reply({
+              content: '❌ هذا الزر مخصص للإدارة العليا فقط.',
+              flags: MessageFlags.Ephemeral
+            });
+          }
+          const catMenu = new StringSelectMenuBuilder()
+            .setCustomId('transfer_cat')
+            .setPlaceholder('انقل التذكرة إلى قسم آخر')
+            .addOptions(
+              Object.values(CATEGORIES)
+                .filter((c) => c.key !== ticket.categoryKey)
+                .map((c) => ({
+                  label: c.shortLabel.slice(0, 100),
+                  value: c.key,
+                  emoji: c.emoji
+                }))
+            );
+          const staffMenu = new UserSelectMenuBuilder()
+            .setCustomId('transfer_staff')
+            .setPlaceholder('أو انقلها لإداري آخر')
+            .setMinValues(1)
+            .setMaxValues(1);
+          return interaction.reply({
+            content: '🔀 اختر وجهة نقل التذكرة:',
+            components: [
+              new ActionRowBuilder().addComponents(catMenu),
+              new ActionRowBuilder().addComponents(staffMenu)
+            ],
+            flags: MessageFlags.Ephemeral
+          });
+        }
+
         if (id === 'tkt_call_user') {
           return interaction.reply({
             content: `🔔 نداء إلى صاحب التذكرة <@${ticket.ownerId}> بواسطة <@${interaction.user.id}>.`
@@ -1369,6 +1447,101 @@ ${formattedList}`,
           });
         }
       }
+    }
+
+    if (
+      (interaction.isStringSelectMenu() && interaction.customId === 'transfer_cat') ||
+      (interaction.isUserSelectMenu() && interaction.customId === 'transfer_staff')
+    ) {
+      const trData = loadData();
+      const trTicket = trData.tickets[interaction.channel?.id];
+      if (!trTicket) {
+        return interaction.update({ content: '❌ هذه الروم ليست مسجلة كتذكرة نشطة.', components: [] });
+      }
+      if (!isManagementStaff(interaction.member)) {
+        return interaction.update({ content: '❌ هذا الزر مخصص للإدارة العليا فقط.', components: [] });
+      }
+      const trChannel = interaction.channel;
+      const trGuild = interaction.guild;
+
+      if (interaction.customId === 'transfer_cat') {
+        const newKey = interaction.values[0];
+        const newCat = CATEGORIES[newKey];
+        const oldKey = trTicket.categoryKey;
+        if (!newCat || newKey === oldKey) {
+          return interaction.update({ content: '❌ قسم غير صالح.', components: [] });
+        }
+        await interaction.update({ content: `⏳ جاري نقل التذكرة إلى ${newCat.shortLabel}...`, components: [] });
+
+        const oldRoles = getStaffRoleIdsForCategory(trGuild, oldKey);
+        const newRoles = getStaffRoleIdsForCategory(trGuild, newKey);
+        try {
+          for (const roleId of oldRoles) {
+            if (!newRoles.includes(roleId) && trGuild.roles.cache.has(roleId)) {
+              await trChannel.permissionOverwrites.delete(roleId).catch(() => null);
+            }
+          }
+          for (const roleId of newRoles) {
+            if (trGuild.roles.cache.has(roleId)) {
+              await trChannel.permissionOverwrites.edit(roleId, {
+                ViewChannel: true,
+                SendMessages: true,
+                ReadMessageHistory: true,
+                AttachFiles: true
+              }).catch(() => null);
+            }
+          }
+          const prefix = `${oldKey}-`;
+          if (trChannel.name.startsWith(prefix)) {
+            await trChannel.setName(`${newKey}-${trChannel.name.slice(prefix.length)}`.slice(0, 90)).catch(() => null);
+          }
+        } catch (e) {
+          console.error('Ticket transfer category error:', e);
+        }
+
+        trTicket.categoryKey = newKey;
+        trTicket.transferHistory = trTicket.transferHistory || [];
+        trTicket.transferHistory.push({ type: 'category', from: oldKey, to: newKey, by: interaction.user.id, at: new Date().toISOString() });
+        saveData(trData);
+
+        const newMentions = getCategoryMentions(newKey);
+        await trChannel.send({
+          content: `🔀 تم نقل التذكرة من **${CATEGORIES[oldKey]?.shortLabel || oldKey}** إلى **${newCat.shortLabel}** بواسطة <@${interaction.user.id}>. ${newMentions}`.trim(),
+          allowedMentions: { users: [], roles: newMentions ? [...newMentions.matchAll(/<@&(\d+)>/g)].map((m) => m[1]) : [] }
+        });
+        return;
+      }
+
+      const targetId = interaction.values[0];
+      const targetMember = await trGuild.members.fetch(targetId).catch(() => null);
+      if (!targetMember || targetMember.user.bot) {
+        return interaction.update({ content: '❌ اختر إداري صالح (مش بوت).', components: [] });
+      }
+      if (targetId === trTicket.ownerId || !isAnyStaff(targetMember)) {
+        return interaction.update({ content: '❌ هذا العضو ليس من الإدارة.', components: [] });
+      }
+      await interaction.update({ content: `⏳ جاري نقل التذكرة إلى <@${targetId}>...`, components: [] });
+
+      await trChannel.permissionOverwrites.edit(targetId, {
+        ViewChannel: true,
+        SendMessages: true,
+        ReadMessageHistory: true,
+        AttachFiles: true
+      }).catch(() => null);
+
+      const prevClaimer = trTicket.claimedBy;
+      trTicket.claimedBy = targetId;
+      trTicket.claimedHistory = trTicket.claimedHistory || [];
+      if (!trTicket.claimedHistory.includes(targetId)) trTicket.claimedHistory.push(targetId);
+      trTicket.transferHistory = trTicket.transferHistory || [];
+      trTicket.transferHistory.push({ type: 'staff', from: prevClaimer || null, to: targetId, by: interaction.user.id, at: new Date().toISOString() });
+      saveData(trData);
+      await refreshTicketMessageButtons(trChannel, trData, trTicket);
+
+      return trChannel.send({
+        content: `🔀 تم نقل التذكرة إلى <@${targetId}> بواسطة <@${interaction.user.id}>.`,
+        allowedMentions: { users: [targetId] }
+      });
     }
 
     if (interaction.isStringSelectMenu() && interaction.customId.startsWith('summon_pick_')) {
