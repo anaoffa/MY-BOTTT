@@ -155,7 +155,9 @@ function loadData() {
     call_user: { style: 'Secondary', roleId: null },
     summon_user: { style: 'Secondary', roleId: null },
     transfer: { style: 'Secondary', roleId: null },
-    close: { style: 'Danger', roleId: null }
+    close: { style: 'Danger', roleId: null },
+    rename: { style: 'Secondary', roleId: null },
+    menu: { style: 'Secondary', roleId: null }
   };
 
   if (!fs.existsSync(DATA_FILE)) {
@@ -687,9 +689,7 @@ function buildTicketActionRows(buttonSettings, claimedBy = null) {
   const unclaimCfg = buttonSettings.unclaim || { style: 'Secondary' };
   const callStaffCfg = buttonSettings.call_staff || { style: 'Secondary' };
   const callUserCfg = buttonSettings.call_user || { style: 'Secondary' };
-  const summonUserCfg = buttonSettings.summon_user || { style: 'Secondary' };
-  const transferCfg = buttonSettings.transfer || { style: 'Secondary' };
-  const closeCfg = buttonSettings.close || { style: 'Danger' };
+  const menuCfg = buttonSettings.menu || { style: 'Secondary' };
 
   const row1 = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
@@ -709,25 +709,63 @@ function buildTicketActionRows(buttonSettings, claimedBy = null) {
     new ButtonBuilder()
       .setCustomId('tkt_call_user')
       .setLabel('طلب عضو')
-      .setStyle(mapStyle(callUserCfg.style))
+      .setStyle(mapStyle(callUserCfg.style)),
+    new ButtonBuilder()
+      .setCustomId('tkt_menu')
+      .setLabel('أخرى')
+      .setEmoji('⚙️')
+      .setStyle(mapStyle(menuCfg.style))
   );
 
-  const row2 = new ActionRowBuilder().addComponents(
+  return [row1];
+}
+
+// قائمة "أخرى": الأزرار المنقولة (نفس الـ customId ونفس الصلاحيات بالظبط)
+function buildTicketMoreMenuPayload(buttonSettings) {
+  const summonUserCfg = buttonSettings.summon_user || { style: 'Secondary' };
+  const transferCfg = buttonSettings.transfer || { style: 'Secondary' };
+  const renameCfg = buttonSettings.rename || { style: 'Secondary' };
+  const closeCfg = buttonSettings.close || { style: 'Danger' };
+
+  const embed = new EmbedBuilder()
+    .setColor(0x7b2cbf)
+    .setTitle('⚙️ ┃ أخرى')
+    .setDescription(
+      [
+        '🟣⚫🟣⚫🟣⚫🟣⚫🟣⚫🟣⚫',
+        '',
+        '📣 **استدعاء عضو**  ⚫  🔀 **نقل التذكرة**',
+        '✏️ **تغيير الاسم**  ⚫  🔒 **إغلاق**',
+        '',
+        '🟣⚫🟣⚫🟣⚫🟣⚫🟣⚫🟣⚫'
+      ].join('\n')
+    )
+    .setFooter({ text: 'خيارات التذكرة' });
+
+  const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('tkt_summon_user')
       .setLabel('استدعاء عضو')
+      .setEmoji('📣')
       .setStyle(mapStyle(summonUserCfg.style)),
     new ButtonBuilder()
       .setCustomId('tkt_transfer')
       .setLabel('نقل التذكرة')
+      .setEmoji('🔀')
       .setStyle(mapStyle(transferCfg.style)),
+    new ButtonBuilder()
+      .setCustomId('tkt_rename')
+      .setLabel('Rename')
+      .setEmoji('✏️')
+      .setStyle(mapStyle(renameCfg.style)),
     new ButtonBuilder()
       .setCustomId('tkt_close')
       .setLabel('إغلاق')
+      .setEmoji('🔒')
       .setStyle(mapStyle(closeCfg.style))
   );
 
-  return [row1, row2];
+  return { embeds: [embed], components: [row], flags: MessageFlags.Ephemeral };
 }
 
 const STATUS_ROTATION_MS = 18 * 1000; // كل 18 ثانية
@@ -1330,6 +1368,32 @@ ${formattedList}`,
           });
         }
 
+        if (id === 'tkt_menu') {
+          return interaction.reply(buildTicketMoreMenuPayload(data.buttons));
+        }
+
+        if (id === 'tkt_rename') {
+          if (!staffMember && !isClaimer) {
+            return interaction.reply({
+              content: '❌ هذا الزر مخصص للإدارة فقط.',
+              flags: MessageFlags.Ephemeral
+            });
+          }
+          const renameModal = new ModalBuilder()
+            .setCustomId('ticket_rename_modal')
+            .setTitle('تغيير اسم التذكرة');
+          const renameInput = new TextInputBuilder()
+            .setCustomId('ticket_rename_input')
+            .setLabel('الاسم الجديد للتذكرة')
+            .setStyle(TextInputStyle.Short)
+            .setMinLength(1)
+            .setMaxLength(90)
+            .setValue(String(interaction.channel.name || '').slice(0, 90))
+            .setRequired(true);
+          renameModal.addComponents(new ActionRowBuilder().addComponents(renameInput));
+          return interaction.showModal(renameModal);
+        }
+
         if (id === 'tkt_call_user') {
           return interaction.reply({
             content: `🔔 نداء إلى صاحب التذكرة <@${ticket.ownerId}> بواسطة <@${interaction.user.id}>.`
@@ -1648,6 +1712,62 @@ ${formattedList}`,
     }
 
     if (interaction.isModalSubmit()) {
+      if (interaction.customId === 'ticket_rename_modal') {
+        const rData = loadData();
+        const rTicket = rData.tickets[interaction.channel.id];
+        if (!rTicket) {
+          return interaction.reply({
+            content: '❌ هذه الروم ليست مسجلة كتذكرة نشطة.',
+            flags: MessageFlags.Ephemeral
+          });
+        }
+        const rMember = interaction.member;
+        const rIsOwner = interaction.user.id === rTicket.ownerId;
+        const rStaff = isAnyStaff(rMember, rTicket) && !rIsOwner;
+        const rClaimer = rTicket.claimedBy === interaction.user.id;
+        if (!rStaff && !rClaimer) {
+          return interaction.reply({
+            content: '❌ هذا الزر مخصص للإدارة فقط.',
+            flags: MessageFlags.Ephemeral
+          });
+        }
+        const rCfg = rData.buttons.rename;
+        if (rCfg?.roleId && !rMember.roles.cache.has(rCfg.roleId) && !rMember.permissions.has(PermissionFlagsBits.Administrator)) {
+          return interaction.reply({
+            content: '❌ ليس لديك الرول المحدد لاستخدام هذا الزر.',
+            flags: MessageFlags.Ephemeral
+          });
+        }
+
+        const rawName = (interaction.fields.getTextInputValue('ticket_rename_input') || '').trim();
+        const newName = rawName.replace(/\s+/g, '-').slice(0, 100);
+        if (!newName) {
+          return interaction.reply({ content: '❌ اكتب اسم صالح.', flags: MessageFlags.Ephemeral });
+        }
+
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        try {
+          const oldName = interaction.channel.name;
+          await Promise.race([
+            interaction.channel.setName(newName, `Ticket rename by ${interaction.user.tag}`),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('rename_timeout')), 10000))
+          ]);
+          await interaction.editReply({ content: `✅ تم تغيير اسم التذكرة إلى **${interaction.channel.name}**.` });
+          await interaction.channel
+            .send({ content: `✏️ <@${interaction.user.id}> غيّر اسم التذكرة من \`${oldName}\` إلى \`${interaction.channel.name}\`.`, allowedMentions: { parse: [] } })
+            .catch(() => {});
+        } catch (e) {
+          console.error('Ticket rename error:', e);
+          const limited = e && e.message === 'rename_timeout';
+          await interaction.editReply({
+            content: limited
+              ? '⏳ ديسكورد بيحد تغيير اسم الروم (مرتين كل 10 دقايق). جرّب بعد شوية.'
+              : '❌ ما قدرتش أغير الاسم. تأكد إن البوت معاه صلاحية Manage Channels.'
+          });
+        }
+        return;
+      }
+
       if (interaction.customId === 'summon_search_modal') {
         const rawQuery = (interaction.fields.getTextInputValue('summon_search_input') || '').trim();
         const q = rawQuery.replace(/^@/, '').toLowerCase();

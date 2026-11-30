@@ -496,7 +496,9 @@ function getSlashCommands() {
           { name: 'Call User (طلب عضو)', value: 'call_user' },
           { name: 'Summon User (استدعاء عضو)', value: 'summon_user' },
           { name: 'Transfer (نقل التذكرة)', value: 'transfer' },
-          { name: 'Close (إغلاق)', value: 'close' }
+          { name: 'Close (إغلاق)', value: 'close' },
+          { name: 'Rename (تغيير الاسم)', value: 'rename' },
+          { name: 'More menu (أخرى)', value: 'menu' }
         )
     )
     .addStringOption((opt) =>
