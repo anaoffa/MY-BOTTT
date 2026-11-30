@@ -1640,7 +1640,7 @@ ${formattedList}`,
             }
           }
           const prefix = `${oldKey}-`;
-          if (trChannel.name.startsWith(prefix)) {
+          if (!trTicket.renamed && trChannel.name.startsWith(prefix)) {
             await trChannel.setName(`${newKey}-${trChannel.name.slice(prefix.length)}`.slice(0, 90)).catch(() => null);
           }
         } catch (e) {
@@ -1752,6 +1752,9 @@ ${formattedList}`,
             interaction.channel.setName(newName, `Ticket rename by ${interaction.user.tag}`),
             new Promise((_, reject) => setTimeout(() => reject(new Error('rename_timeout')), 10000))
           ]);
+          rTicket.renamed = true;
+          rTicket.renamedAt = new Date().toISOString();
+          saveData(rData);
           await interaction.editReply({ content: `✅ تم تغيير اسم التذكرة إلى **${interaction.channel.name}**.` });
           await interaction.channel
             .send({ content: `✏️ <@${interaction.user.id}> غيّر اسم التذكرة من \`${oldName}\` إلى \`${interaction.channel.name}\`.`, allowedMentions: { parse: [] } })
