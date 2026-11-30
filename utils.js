@@ -542,8 +542,37 @@ function getSlashCommands() {
         .setRequired(false)
     );
 
+  const blacklistCmd = new SlashCommandBuilder()
+    .setName('ticket-blacklist')
+    .setDescription('منع أعضاء من فتح التذاكر (للإدارة ذات صلاحية Administrator فقط)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addStringOption((opt) =>
+      opt
+        .setName('action')
+        .setDescription('اختر العملية')
+        .setRequired(true)
+        .addChoices(
+          { name: 'إضافة للبلاك ليست', value: 'add' },
+          { name: 'إزالة من البلاك ليست', value: 'remove' },
+          { name: 'عرض القائمة', value: 'list' }
+        )
+    )
+    .addUserOption((opt) =>
+      opt
+        .setName('user')
+        .setDescription('العضو (مطلوب للإضافة والإزالة)')
+        .setRequired(false)
+    )
+    .addStringOption((opt) =>
+      opt
+        .setName('reason')
+        .setDescription('سبب المنع (اختياري، للإدارة فقط ولا يظهر للعضو)')
+        .setRequired(false)
+    );
+
   return [
     applytCmd.toJSON(),
+    blacklistCmd.toJSON(),
     afkCmd.toJSON(),
     editAfkCmd.toJSON(),
     ticketBtnCmd.toJSON(),

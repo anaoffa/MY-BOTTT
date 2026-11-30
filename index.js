@@ -166,6 +166,7 @@ function loadData() {
       afkUsers: {},
       afkShortcuts: {},
       ticketCooldowns: {},
+      ticketBlacklist: {},
       topBoardMessageId: null,
       buttons: defaultButtons
     };
@@ -180,6 +181,7 @@ function loadData() {
     parsed.afkUsers = parsed.afkUsers || {};
     parsed.afkShortcuts = parsed.afkShortcuts || {};
     parsed.ticketCooldowns = parsed.ticketCooldowns || {};
+    parsed.ticketBlacklist = parsed.ticketBlacklist || {};
     parsed.topBoardMessageId = parsed.topBoardMessageId || null;
     parsed.buttons = Object.assign(defaultButtons, parsed.buttons || {});
     return parsed;
@@ -191,10 +193,20 @@ function loadData() {
       afkUsers: {},
       afkShortcuts: {},
       ticketCooldowns: {},
+      ticketBlacklist: {},
       topBoardMessageId: null,
       buttons: defaultButtons
     };
   }
+}
+
+const BLACKLIST_MESSAGE =
+  '🚫 نعتذر منك، لا يمكنك فتح تذاكر حالياً.\n' +
+  'إذا كنت تعتقد أن هذا خطأ، تواصل مع الإدارة مباشرة.';
+
+function isTicketBlacklisted(userId) {
+  const data = loadData();
+  return Boolean(data.ticketBlacklist && data.ticketBlacklist[userId]);
 }
 
 function saveData(data) {
@@ -988,6 +1000,71 @@ ${formattedList}`,
         });
       }
 
+      if (interaction.commandName === 'ticket-blacklist') {
+        if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+          return interaction.reply({
+            content: '❌ هذا الأمر متاح فقط لأصحاب صلاحية **Administrator**.',
+            flags: MessageFlags.Ephemeral
+          });
+        }
+
+        const blAction = interaction.options.getString('action');
+        const blUser = interaction.options.getUser('user');
+        const blReason = (interaction.options.getString('reason') || '').trim();
+        const blData = loadData();
+        blData.ticketBlacklist = blData.ticketBlacklist || {};
+
+        if (blAction === 'list') {
+          const entries = Object.entries(blData.ticketBlacklist);
+          if (!entries.length) {
+            return interaction.reply({ content: '✅ البلاك ليست فاضية.', flags: MessageFlags.Ephemeral });
+          }
+          const lines = entries.slice(0, 40).map(([id, info]) =>
+            `• <@${id}> (${id})${info.reason ? ` - ${info.reason}` : ''}`
+          );
+          const more = entries.length > 40 ? `\n... و${entries.length - 40} آخرين` : '';
+          return interaction.reply({
+            content: `🚫 **البلاك ليست (${entries.length}):**\n${lines.join('\n')}${more}`,
+            allowedMentions: { parse: [] },
+            flags: MessageFlags.Ephemeral
+          });
+        }
+
+        if (!blUser) {
+          return interaction.reply({ content: '❌ لازم تحدد العضو.', flags: MessageFlags.Ephemeral });
+        }
+
+        if (blAction === 'add') {
+          if (blUser.bot) {
+            return interaction.reply({ content: '❌ مينفعش تضيف بوت.', flags: MessageFlags.Ephemeral });
+          }
+          blData.ticketBlacklist[blUser.id] = {
+            reason: blReason || null,
+            addedBy: interaction.user.id,
+            addedAt: Date.now()
+          };
+          saveData(blData);
+          return interaction.reply({
+            content: `🚫 تمت إضافة <@${blUser.id}> للبلاك ليست. مش هيقدر يفتح تذاكر وهيوصله رسالة اعتذار كل مرة يحاول.`,
+            allowedMentions: { parse: [] },
+            flags: MessageFlags.Ephemeral
+          });
+        }
+
+        if (blAction === 'remove') {
+          const existed = Boolean(blData.ticketBlacklist[blUser.id]);
+          delete blData.ticketBlacklist[blUser.id];
+          saveData(blData);
+          return interaction.reply({
+            content: existed
+              ? `✅ تمت إزالة <@${blUser.id}> من البلاك ليست.`
+              : `ℹ️ <@${blUser.id}> مش موجود في البلاك ليست.`,
+            allowedMentions: { parse: [] },
+            flags: MessageFlags.Ephemeral
+          });
+        }
+      }
+
       if (interaction.commandName === 'applyt') {
         if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
           return interaction.reply({
@@ -1033,6 +1110,13 @@ ${formattedList}`,
         const catKey = id.replace('open_ticket_', '');
         const category = CATEGORIES[catKey];
         if (!category) return;
+
+        if (isTicketBlacklisted(interaction.user.id)) {
+          return interaction.reply({
+            content: BLACKLIST_MESSAGE,
+            flags: MessageFlags.Ephemeral
+          });
+        }
 
         const preData = loadData();
         preData.ticketCooldowns = preData.ticketCooldowns || {};
@@ -1617,6 +1701,13 @@ ${formattedList}`,
         const catKey = interaction.customId.replace('ticket_reason_modal_', '');
         const category = CATEGORIES[catKey];
         if (!category) return;
+
+        if (isTicketBlacklisted(interaction.user.id)) {
+          return interaction.reply({
+            content: BLACKLIST_MESSAGE,
+            flags: MessageFlags.Ephemeral
+          });
+        }
 
         const submittedReason = (interaction.fields.getTextInputValue('ticket_reason_input') || '').trim();
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
