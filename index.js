@@ -6,6 +6,7 @@ const {
   ButtonBuilder,
   ButtonStyle,
   ModalBuilder,
+  StringSelectMenuBuilder,
   TextInputBuilder,
   TextInputStyle,
   ChannelType,
@@ -673,7 +674,7 @@ function buildTicketActionRows(buttonSettings, claimedBy = null) {
   return [row1, row2];
 }
 
-const STATUS_ROTATION_MS = 30 * 1000; // كل 30 ثانية
+const STATUS_ROTATION_MS = 18 * 1000; // كل 18 ثانية
 const STATUS_MESSAGES = [
   'أفضل بوت تكتات',
   'صلي على النبي ﷺ',
@@ -1145,7 +1146,29 @@ ${formattedList}`,
           });
         }
 
-        if (id === 'tkt_call_user' || id === 'tkt_summon_user') {
+        if (id === 'tkt_summon_user') {
+          if (!staffMember && !isClaimer) {
+            return interaction.reply({
+              content: '❌ هذا الزر مخصص للإدارة فقط.',
+              flags: MessageFlags.Ephemeral
+            });
+          }
+
+          const summonModal = new ModalBuilder()
+            .setCustomId('summon_search_modal')
+            .setTitle('استدعاء عضو');
+          const summonInput = new TextInputBuilder()
+            .setCustomId('summon_search_input')
+            .setLabel('اكتب أول حرفين من اليوزر (أو اليوزر كامل)')
+            .setStyle(TextInputStyle.Short)
+            .setMinLength(2)
+            .setMaxLength(32)
+            .setRequired(true);
+          summonModal.addComponents(new ActionRowBuilder().addComponents(summonInput));
+          return interaction.showModal(summonModal);
+        }
+
+        if (id === 'tkt_call_user') {
           return interaction.reply({
             content: `🔔 نداء إلى صاحب التذكرة <@${ticket.ownerId}> بواسطة <@${interaction.user.id}>.`
           });
@@ -1348,7 +1371,75 @@ ${formattedList}`,
       }
     }
 
+    if (interaction.isStringSelectMenu() && interaction.customId.startsWith('summon_pick_')) {
+      const pickData = loadData();
+      const pickTicket = pickData.tickets[interaction.channel?.id];
+      if (!pickTicket) {
+        return interaction.update({ content: '❌ هذه الروم ليست مسجلة كتذكرة نشطة.', components: [] });
+      }
+      const pickOwner = interaction.user.id === pickTicket.ownerId;
+      const pickStaff = isAnyStaff(interaction.member, pickTicket) && !pickOwner;
+      if (!pickStaff && pickTicket.claimedBy !== interaction.user.id) {
+        return interaction.update({ content: '❌ هذا الزر مخصص للإدارة فقط.', components: [] });
+      }
+      const pickedId = interaction.values[0];
+      await interaction.update({ content: `✅ تم استدعاء <@${pickedId}>.`, components: [] });
+      return interaction.channel.send({
+        content: `📣 استدعاء <@${pickedId}> إلى التذكرة بواسطة <@${interaction.user.id}>.`,
+        allowedMentions: { users: [pickedId] }
+      });
+    }
+
     if (interaction.isModalSubmit()) {
+      if (interaction.customId === 'summon_search_modal') {
+        const rawQuery = (interaction.fields.getTextInputValue('summon_search_input') || '').trim();
+        const q = rawQuery.replace(/^@/, '').toLowerCase();
+        if (q.length < 2) {
+          return interaction.reply({ content: '❌ اكتب حرفين على الأقل.', flags: MessageFlags.Ephemeral });
+        }
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+        const found = new Map();
+        try {
+          const apiResults = await interaction.guild.members.search({ query: q, limit: 25 });
+          apiResults.forEach((m) => found.set(m.id, m));
+        } catch (e) {
+          console.error('Summon member search error:', e);
+        }
+        interaction.guild.members.cache.forEach((m) => {
+          const names = [m.user.username, m.user.globalName, m.displayName].filter(Boolean).map((n) => n.toLowerCase());
+          if (names.some((n) => n.includes(q))) found.set(m.id, m);
+        });
+
+        const rank = (m) => {
+          const names = [m.user.username, m.user.globalName, m.displayName].filter(Boolean).map((n) => n.toLowerCase());
+          if (names.some((n) => n === q)) return 0;
+          if (names.some((n) => n.startsWith(q))) return 1;
+          return 2;
+        };
+        const matches = [...found.values()]
+          .filter((m) => !m.user.bot)
+          .sort((a, b) => rank(a) - rank(b))
+          .slice(0, 25);
+
+        if (!matches.length) {
+          return interaction.editReply({ content: '❌ ما لقيت أي عضو بهذا الاسم.' });
+        }
+
+        const menu = new StringSelectMenuBuilder()
+          .setCustomId(`summon_pick_${interaction.user.id}`)
+          .setPlaceholder('اختر العضو')
+          .addOptions(matches.map((m) => ({
+            label: (m.displayName || m.user.username).slice(0, 100),
+            description: `@${m.user.username}`.slice(0, 100),
+            value: m.id
+          })));
+        return interaction.editReply({
+          content: `🔎 نتائج البحث عن "${rawQuery}":`,
+          components: [new ActionRowBuilder().addComponents(menu)]
+        });
+      }
+
       if (interaction.customId.startsWith('ticket_reason_modal_')) {
         const catKey = interaction.customId.replace('ticket_reason_modal_', '');
         const category = CATEGORIES[catKey];
