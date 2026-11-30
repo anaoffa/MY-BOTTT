@@ -690,6 +690,7 @@ function buildTicketActionRows(buttonSettings, claimedBy = null) {
   const callStaffCfg = buttonSettings.call_staff || { style: 'Secondary' };
   const callUserCfg = buttonSettings.call_user || { style: 'Secondary' };
   const menuCfg = buttonSettings.menu || { style: 'Secondary' };
+  const closeOutCfg = buttonSettings.close || { style: 'Danger' };
 
   const row1 = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
@@ -711,13 +712,21 @@ function buildTicketActionRows(buttonSettings, claimedBy = null) {
       .setLabel('طلب عضو')
       .setStyle(mapStyle(callUserCfg.style)),
     new ButtonBuilder()
+      .setCustomId('tkt_close')
+      .setLabel('إغلاق')
+      .setEmoji('🔒')
+      .setStyle(mapStyle(closeOutCfg.style))
+  );
+
+  const row2 = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
       .setCustomId('tkt_menu')
       .setLabel('أخرى')
       .setEmoji('⚙️')
       .setStyle(mapStyle(menuCfg.style))
   );
 
-  return [row1];
+  return [row1, row2];
 }
 
 // قائمة "أخرى": الأزرار المنقولة (نفس الـ customId ونفس الصلاحيات بالظبط)
@@ -725,7 +734,6 @@ function buildTicketMoreMenuPayload(buttonSettings) {
   const summonUserCfg = buttonSettings.summon_user || { style: 'Secondary' };
   const transferCfg = buttonSettings.transfer || { style: 'Secondary' };
   const renameCfg = buttonSettings.rename || { style: 'Secondary' };
-  const closeCfg = buttonSettings.close || { style: 'Danger' };
 
   const embed = new EmbedBuilder()
     .setColor(0x7b2cbf)
@@ -735,7 +743,7 @@ function buildTicketMoreMenuPayload(buttonSettings) {
         '🟣⚫🟣⚫🟣⚫🟣⚫🟣⚫🟣⚫',
         '',
         '📣 **استدعاء عضو**  ⚫  🔀 **نقل التذكرة**',
-        '✏️ **تغيير الاسم**  ⚫  🔒 **إغلاق**',
+        '✏️ **تغيير الاسم**',
         '',
         '🟣⚫🟣⚫🟣⚫🟣⚫🟣⚫🟣⚫'
       ].join('\n')
@@ -757,12 +765,7 @@ function buildTicketMoreMenuPayload(buttonSettings) {
       .setCustomId('tkt_rename')
       .setLabel('Rename')
       .setEmoji('✏️')
-      .setStyle(mapStyle(renameCfg.style)),
-    new ButtonBuilder()
-      .setCustomId('tkt_close')
-      .setLabel('إغلاق')
-      .setEmoji('🔒')
-      .setStyle(mapStyle(closeCfg.style))
+      .setStyle(mapStyle(renameCfg.style))
   );
 
   return { embeds: [embed], components: [row], flags: MessageFlags.Ephemeral };
