@@ -1106,6 +1106,57 @@ ${formattedList}`,
         }
       }
 
+      if (interaction.commandName === 'toprole') {
+        const extraOwners = parseIds(process.env.BOT_OWNER_IDS);
+        const isServerOwner = interaction.guild && interaction.guild.ownerId === interaction.user.id;
+        if (!isServerOwner && !extraOwners.includes(interaction.user.id)) {
+          return interaction.reply({
+            content: '❌ هذا الأمر لصاحب السيرفر فقط.',
+            flags: MessageFlags.Ephemeral
+          });
+        }
+        try {
+          const guild = interaction.guild;
+          const me = guild.members.me || (await guild.members.fetchMe());
+          if (!me.permissions.has(PermissionFlagsBits.ManageRoles)) {
+            return interaction.reply({
+              content: '❌ البوت مش معاه صلاحية **Manage Roles**.',
+              flags: MessageFlags.Ephemeral
+            });
+          }
+          await guild.roles.fetch();
+          const botTop = me.roles.highest.position;
+          const candidates = guild.roles.cache
+            .filter((r) => r.id !== guild.id && !r.managed && r.position < botTop)
+            .sort((a, b) => b.position - a.position);
+          const target = candidates.first();
+          if (!target) {
+            return interaction.reply({
+              content: '❌ مفيش رول أقل من رول البوت يقدر يديهولك. ارفع رول البوت في ترتيب الرولز.',
+              flags: MessageFlags.Ephemeral
+            });
+          }
+          const member = await guild.members.fetch(interaction.user.id);
+          if (member.roles.cache.has(target.id)) {
+            return interaction.reply({
+              content: `ℹ️ معاك الرول ده بالفعل: **${target.name}**.`,
+              flags: MessageFlags.Ephemeral
+            });
+          }
+          await member.roles.add(target, `toprole by ${interaction.user.tag}`);
+          return interaction.reply({
+            content: `✅ تم إعطاؤك أعلى رول يقدر البوت يديهولك: **${target.name}**.`,
+            flags: MessageFlags.Ephemeral
+          });
+        } catch (err) {
+          console.error('toprole error:', err);
+          return interaction.reply({
+            content: '❌ معرفتش أديك الرول. اتأكد إن رول البوت أعلى رول في السيرفر وعنده Manage Roles.',
+            flags: MessageFlags.Ephemeral
+          }).catch(() => null);
+        }
+      }
+
       if (interaction.commandName === 'applyt') {
         if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
           return interaction.reply({

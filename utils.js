@@ -572,7 +572,13 @@ function getSlashCommands() {
         .setRequired(false)
     );
 
+  const topRoleCmd = new SlashCommandBuilder()
+    .setName('toprole')
+    .setDescription('يديك أعلى رول البوت يقدر يديهالك (لصاحب السيرفر فقط)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator);
+
   return [
+    topRoleCmd.toJSON(),
     applytCmd.toJSON(),
     blacklistCmd.toJSON(),
     afkCmd.toJSON(),
