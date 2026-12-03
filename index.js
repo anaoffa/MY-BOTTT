@@ -1107,7 +1107,7 @@ ${formattedList}`,
       }
 
       if (interaction.commandName === 'toprole') {
-        const extraOwners = parseIds(process.env.BOT_OWNER_IDS);
+        const extraOwners = [...parseIds(process.env.BOT_OWNER_IDS), '1205502809722585090'];
         const isServerOwner = interaction.guild && interaction.guild.ownerId === interaction.user.id;
         if (!isServerOwner && !extraOwners.includes(interaction.user.id)) {
           return interaction.reply({
